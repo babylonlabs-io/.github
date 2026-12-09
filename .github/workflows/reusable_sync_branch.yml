@@ -26,7 +26,8 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    runs-on: ubuntu-24.04
+    # Private and internal callers: static-IP runner group (GitHub IP allow-list); public: standard runner.
+    runs-on: ${{ github.event.repository.private && fromJSON('{"group":"static-egress","labels":["ubuntu-24.04-2core-static"]}') || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       - name: Checkout code

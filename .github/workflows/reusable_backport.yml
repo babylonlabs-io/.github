@@ -39,7 +39,8 @@ permissions:
 jobs:
   backport:
     name: Backport
-    runs-on: ubuntu-24.04
+    # Private and internal callers: static-IP runner group (GitHub IP allow-list); public: standard runner.
+    runs-on: ${{ github.event.repository.private && fromJSON('{"group":"static-egress","labels":["ubuntu-24.04-2core-static"]}') || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     # One expression, no ${{ }} wrapper: mixing ${{ inputs.run-backport }}
     # with bare text made the whole `if:` a non-empty string, which is always

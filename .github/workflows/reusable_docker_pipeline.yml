@@ -89,7 +89,7 @@ on:
       runs_on_amd64:
         required: false
         type: string
-        description: 'Runner label for AMD64 jobs. Must be on the approved list in the prepare-metadata job (ubuntu-24.04, ubuntu-24.04-8core); a single label, not a JSON array.'
+        description: 'Runner label for AMD64 jobs. Must be on the approved list in the prepare-metadata job, which depends on the calling repository: private and internal repositories ubuntu-24.04-2core-static or ubuntu-24.04-8core (ubuntu-24.04 selects ubuntu-24.04-2core-static), public repositories ubuntu-24.04; a single label, not a JSON array.'
         default: 'ubuntu-24.04'
       runs_on_arm64:
         required: false
@@ -131,7 +131,10 @@ jobs:
     # Fixed GitHub-hosted runner, no token permissions, no secrets: this job
     # validates the caller-selected runner labels, so it must never run on one.
     # Every other job takes its runner from this job's validated outputs.
-    runs-on: ubuntu-24.04
+    # The runner depends only on the calling repository's visibility: private
+    # and internal callers use the static-IP runner group (GitHub IP
+    # allow-list), which does not admit public repositories.
+    runs-on: ${{ github.event.repository.private && fromJSON('{"group":"static-egress","labels":["ubuntu-24.04-2core-static"]}') || 'ubuntu-24.04' }}
     permissions: {}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     outputs:
@@ -238,9 +241,21 @@ jobs:
           DISABLE_ARM64: ${{ inputs.disable_arm64 }}
           RUNS_ON_AMD64: ${{ inputs.runs_on_amd64 }}
           RUNS_ON_ARM64: ${{ inputs.runs_on_arm64 }}
+          REPO_PRIVATE: ${{ github.event.repository.private }}
         run: |
           set -euo pipefail
-          APPROVED_AMD64_RUNNERS=(ubuntu-24.04 ubuntu-24.04-8core)
+          # Private and internal repositories build on the static-IP runner
+          # group, which does not admit public repositories; anything other
+          # than "true" (public, or no repository in the event) is public.
+          if [ "${REPO_PRIVATE:-}" = "true" ]; then
+            APPROVED_AMD64_RUNNERS=(ubuntu-24.04-2core-static ubuntu-24.04-8core)
+            # The input default, and the label callers passed before.
+            if [ "$RUNS_ON_AMD64" = "ubuntu-24.04" ]; then
+              RUNS_ON_AMD64=ubuntu-24.04-2core-static
+            fi
+          else
+            APPROVED_AMD64_RUNNERS=(ubuntu-24.04)
+          fi
           APPROVED_ARM64_RUNNERS=(ubuntu-24.04-arm64)
 
           validate_runner() {
