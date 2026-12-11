@@ -17,7 +17,22 @@ WORKFLOW = Path(__file__).resolve().parents[1] / '.github/workflows/reusable_doc
 
 DEFAULT_AMD64 = 'ubuntu-24.04'
 DEFAULT_ARM64 = 'ubuntu-24.04-arm64'
-APPROVED_AMD64 = ['ubuntu-24.04', 'ubuntu-24.04-8core']
+STATIC_AMD64 = 'ubuntu-24.04-2core-static'
+STATIC_PUBLIC_AMD64 = 'ubuntu-24.04-2core-static-public'
+# Approved AMD64 labels by the calling repository's visibility. Private and
+# internal repositories use the static-IP runner group static-egress, which
+# does not admit public repositories; public repositories use
+# static-egress-public. For both, the default label selects the group's
+# 2-core runner.
+APPROVED_AMD64_PRIVATE = [STATIC_AMD64, 'ubuntu-24.04-8core']
+APPROVED_AMD64_PUBLIC = [STATIC_PUBLIC_AMD64]
+APPROVED_AMD64 = APPROVED_AMD64_PRIVATE + APPROVED_AMD64_PUBLIC
+# A value other than "true" (public, or no repository in the event) is public.
+PUBLIC_VALUES = ['false', '', 'True', 'TRUE', '1', 'true ', 'true\n']
+VALIDATOR_RUNS_ON = (
+    "${{ github.event.repository.private && fromJSON('{\"group\":\"static-egress\","
+    "\"labels\":[\"ubuntu-24.04-2core-static\"]}') || fromJSON('{\"group\":\"static-egress-public\","
+    "\"labels\":[\"ubuntu-24.04-2core-static-public\"]}') }}")
 APPROVED_ARM64 = ['ubuntu-24.04-arm64']
 ECR_REGISTRY = '123456789012.dkr.ecr.ap-east-1.amazonaws.com'
 
@@ -112,25 +127,56 @@ class DockerPipelineRunnerInputs(unittest.TestCase):
             log = directory / 'docker.log'
             return result, output.read_text(), github_env.read_text(), log.read_text() if log.exists() else ''
 
-    def build_matrix(self, amd64=DEFAULT_AMD64, arm64=DEFAULT_ARM64, disable_arm64='false'):
+    def build_matrix(self, amd64=DEFAULT_AMD64, arm64=DEFAULT_ARM64, disable_arm64='false', private='true'):
         step = self.step('prepare-metadata', step_id='set_matrix')
-        self.assertEqual(set(step['env']), {'DISABLE_ARM64', 'RUNS_ON_AMD64', 'RUNS_ON_ARM64'})
+        self.assertEqual(set(step['env']), {'DISABLE_ARM64', 'RUNS_ON_AMD64', 'RUNS_ON_ARM64', 'REPO_PRIVATE'})
+        self.assertEqual(step['env']['REPO_PRIVATE'], '${{ github.event.repository.private }}')
         return self.run_script(step['run'], dict(DISABLE_ARM64=disable_arm64, RUNS_ON_AMD64=amd64,
-                                                 RUNS_ON_ARM64=arm64))
+                                                 RUNS_ON_ARM64=arm64, REPO_PRIVATE=private))
+
+    def assert_matrix(self, result, output, github_env, amd64, arm64):
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        # Exact text: key order keeps the matrix job names stable.
+        self.assertEqual(output, (
+            'MATRIX={"include":[{"platform":"linux/amd64","runner":"%s"},'
+            '{"platform":"linux/arm64","runner":"%s"}]}\nRUNNER_AMD64=%s\n' % (amd64, arm64, amd64)))
+        self.assertEqual(github_env, '')
 
     # --- #65 / #55: matrix building and the runner allowlist -----------------
 
     def test_approved_labels_produce_the_expected_matrix(self):
-        for amd64 in APPROVED_AMD64:
-            for arm64 in APPROVED_ARM64:
-                with self.subTest(amd64=amd64, arm64=arm64):
-                    result, output, github_env, _ = self.build_matrix(amd64, arm64)
-                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                    # Exact text: key order keeps the matrix job names stable.
-                    self.assertEqual(output, (
-                        'MATRIX={"include":[{"platform":"linux/amd64","runner":"%s"},'
-                        '{"platform":"linux/arm64","runner":"%s"}]}\nRUNNER_AMD64=%s\n' % (amd64, arm64, amd64)))
-                    self.assertEqual(github_env, '')
+        for arm64 in APPROVED_ARM64:
+            for amd64 in APPROVED_AMD64_PRIVATE:
+                with self.subTest(private='true', amd64=amd64, arm64=arm64):
+                    self.assert_matrix(*self.build_matrix(amd64, arm64)[:3], amd64, arm64)
+            for private in PUBLIC_VALUES:
+                for amd64 in APPROVED_AMD64_PUBLIC:
+                    with self.subTest(private=private, amd64=amd64, arm64=arm64):
+                        self.assert_matrix(*self.build_matrix(amd64, arm64, private=private)[:3], amd64, arm64)
+
+    def test_private_repositories_move_the_default_label_to_the_static_runner(self):
+        result, output, github_env, _ = self.build_matrix('ubuntu-24.04')
+        self.assert_matrix(result, output, github_env, STATIC_AMD64, DEFAULT_ARM64)
+
+    def test_public_repositories_move_the_default_label_to_the_static_public_runner(self):
+        for private in PUBLIC_VALUES:
+            with self.subTest(private=private):
+                result, output, github_env, _ = self.build_matrix('ubuntu-24.04', private=private)
+                self.assert_matrix(result, output, github_env, STATIC_PUBLIC_AMD64, DEFAULT_ARM64)
+
+    def test_private_repositories_cannot_select_the_static_public_runner(self):
+        # Keeps private builds off the runner that public and fork-PR jobs share.
+        for label in APPROVED_AMD64_PUBLIC:
+            with self.subTest(label=label):
+                self.assert_rejected(*self.build_matrix(amd64=label))
+
+    def test_public_repositories_cannot_select_the_static_ip_group(self):
+        # The group does not admit public repositories: such a job would queue
+        # until it times out, so it fails in prepare-metadata instead.
+        for private in PUBLIC_VALUES:
+            for label in APPROVED_AMD64_PRIVATE:
+                with self.subTest(private=private, label=label):
+                    self.assert_rejected(*self.build_matrix(amd64=label, private=private))
 
     def test_disable_arm64_builds_a_single_entry(self):
         result, output, _, _ = self.build_matrix('ubuntu-24.04-8core', disable_arm64='true')
@@ -139,14 +185,17 @@ class DockerPipelineRunnerInputs(unittest.TestCase):
                                  'RUNNER_AMD64=ubuntu-24.04-8core\n')
 
     def test_hostile_and_unapproved_labels_are_rejected(self):
-        for label in HOSTILE_LABELS + APPROVED_ARM64:
-            for disable_arm64 in ('false', 'true'):
-                with self.subTest(input='runs_on_amd64', label=label, disable_arm64=disable_arm64):
-                    self.assert_rejected(*self.build_matrix(amd64=label, disable_arm64=disable_arm64))
-        for label in HOSTILE_LABELS + APPROVED_AMD64:
-            for disable_arm64 in ('false', 'true'):
-                with self.subTest(input='runs_on_arm64', label=label, disable_arm64=disable_arm64):
-                    self.assert_rejected(*self.build_matrix(arm64=label, disable_arm64=disable_arm64))
+        for private in ('true', 'false'):
+            for label in HOSTILE_LABELS + APPROVED_ARM64:
+                for disable_arm64 in ('false', 'true'):
+                    with self.subTest(input='runs_on_amd64', private=private, label=label, disable_arm64=disable_arm64):
+                        self.assert_rejected(*self.build_matrix(amd64=label, disable_arm64=disable_arm64,
+                                                                private=private))
+            for label in HOSTILE_LABELS + APPROVED_AMD64:
+                for disable_arm64 in ('false', 'true'):
+                    with self.subTest(input='runs_on_arm64', private=private, label=label, disable_arm64=disable_arm64):
+                        self.assert_rejected(*self.build_matrix(arm64=label, disable_arm64=disable_arm64,
+                                                                private=private))
 
     def assert_rejected(self, result, output, github_env, docker_calls):
         self.assertNotEqual(result.returncode, 0, 'label must be rejected')
@@ -245,7 +294,8 @@ class DockerPipelineRunnerInputs(unittest.TestCase):
         validator = self.jobs['prepare-metadata']
         # The validating job cannot itself run on a caller-selected runner and
         # holds no token permissions, secrets or environment.
-        self.assertEqual(validator['runs-on'], 'ubuntu-24.04')
+        # Its runner depends only on the calling repository's visibility.
+        self.assertEqual(validator['runs-on'], VALIDATOR_RUNS_ON)
         self.assertEqual(validator['permissions'], {})
         self.assertNotIn('needs', validator)
         self.assertNotIn('environment', validator)
@@ -269,7 +319,10 @@ class DockerPipelineRunnerInputs(unittest.TestCase):
     def test_input_defaults_are_approved(self):
         inputs = load_workflow()
         inputs = next(value for key, value in inputs.items() if key in ('on', True, 'true'))['workflow_call']['inputs']
-        self.assertIn(inputs['runs_on_amd64']['default'], APPROVED_AMD64)
+        self.assertEqual(inputs['runs_on_amd64']['default'], DEFAULT_AMD64)
+        # The default is not itself approved: prepare-metadata maps it to the
+        # 2-core runner of the caller's group (tests above).
+        self.assertNotIn(DEFAULT_AMD64, APPROVED_AMD64)
         self.assertIn(inputs['runs_on_arm64']['default'], APPROVED_ARM64)
 
     # --- #61: registry logins are job-scoped and always removed ----------------

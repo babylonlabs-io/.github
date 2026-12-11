@@ -50,7 +50,8 @@ jobs:
     concurrency:
       group: reusable-github-release--${{ github.repository }}
       cancel-in-progress: false
-    runs-on: ubuntu-24.04
+    # Static-IP runners (GitHub IP allow-list): private and internal callers use static-egress, public callers static-egress-public.
+    runs-on: ${{ github.event.repository.private && fromJSON('{"group":"static-egress","labels":["ubuntu-24.04-2core-static"]}') || fromJSON('{"group":"static-egress-public","labels":["ubuntu-24.04-2core-static-public"]}') }}
     timeout-minutes: 15
     steps:
       - name: Checkout repository
