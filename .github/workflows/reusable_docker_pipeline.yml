@@ -89,7 +89,7 @@ on:
       runs_on_amd64:
         required: false
         type: string
-        description: 'Runner label for AMD64 jobs. Must be on the approved list in the prepare-metadata job, which depends on the calling repository: private and internal repositories ubuntu-24.04-2core-static or ubuntu-24.04-8core (ubuntu-24.04 selects ubuntu-24.04-2core-static), public repositories ubuntu-24.04; a single label, not a JSON array.'
+        description: 'Runner label for AMD64 jobs. Must be on the approved list in the prepare-metadata job, which depends on the calling repository: private and internal repositories ubuntu-24.04-2core-static or ubuntu-24.04-8core (ubuntu-24.04 selects ubuntu-24.04-2core-static), public repositories ubuntu-24.04-2core-static-public (ubuntu-24.04 selects it); a single label, not a JSON array.'
         default: 'ubuntu-24.04'
       runs_on_arm64:
         required: false
@@ -132,9 +132,10 @@ jobs:
     # validates the caller-selected runner labels, so it must never run on one.
     # Every other job takes its runner from this job's validated outputs.
     # The runner depends only on the calling repository's visibility: private
-    # and internal callers use the static-IP runner group (GitHub IP
-    # allow-list), which does not admit public repositories.
-    runs-on: ${{ github.event.repository.private && fromJSON('{"group":"static-egress","labels":["ubuntu-24.04-2core-static"]}') || 'ubuntu-24.04' }}
+    # and internal callers use the static-IP runner group static-egress, public
+    # callers static-egress-public (GitHub IP allow-list). static-egress does
+    # not admit public repositories.
+    runs-on: ${{ github.event.repository.private && fromJSON('{"group":"static-egress","labels":["ubuntu-24.04-2core-static"]}') || fromJSON('{"group":"static-egress-public","labels":["ubuntu-24.04-2core-static-public"]}') }}
     permissions: {}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     outputs:
@@ -245,16 +246,21 @@ jobs:
         run: |
           set -euo pipefail
           # Private and internal repositories build on the static-IP runner
-          # group, which does not admit public repositories; anything other
+          # group static-egress, which does not admit public repositories;
+          # public repositories build on static-egress-public. Anything other
           # than "true" (public, or no repository in the event) is public.
+          # ubuntu-24.04 (the input default, and the label callers passed
+          # before) selects the group's 2-core runner.
           if [ "${REPO_PRIVATE:-}" = "true" ]; then
             APPROVED_AMD64_RUNNERS=(ubuntu-24.04-2core-static ubuntu-24.04-8core)
-            # The input default, and the label callers passed before.
             if [ "$RUNS_ON_AMD64" = "ubuntu-24.04" ]; then
               RUNS_ON_AMD64=ubuntu-24.04-2core-static
             fi
           else
-            APPROVED_AMD64_RUNNERS=(ubuntu-24.04)
+            APPROVED_AMD64_RUNNERS=(ubuntu-24.04-2core-static-public)
+            if [ "$RUNS_ON_AMD64" = "ubuntu-24.04" ]; then
+              RUNS_ON_AMD64=ubuntu-24.04-2core-static-public
+            fi
           fi
           APPROVED_ARM64_RUNNERS=(ubuntu-24.04-arm64)
 

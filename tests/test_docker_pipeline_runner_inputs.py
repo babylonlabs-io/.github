@@ -18,17 +18,21 @@ WORKFLOW = Path(__file__).resolve().parents[1] / '.github/workflows/reusable_doc
 DEFAULT_AMD64 = 'ubuntu-24.04'
 DEFAULT_ARM64 = 'ubuntu-24.04-arm64'
 STATIC_AMD64 = 'ubuntu-24.04-2core-static'
+STATIC_PUBLIC_AMD64 = 'ubuntu-24.04-2core-static-public'
 # Approved AMD64 labels by the calling repository's visibility. Private and
-# internal repositories use the static-IP runner group, which does not admit
-# public repositories; for them the default label selects the static runner.
+# internal repositories use the static-IP runner group static-egress, which
+# does not admit public repositories; public repositories use
+# static-egress-public. For both, the default label selects the group's
+# 2-core runner.
 APPROVED_AMD64_PRIVATE = [STATIC_AMD64, 'ubuntu-24.04-8core']
-APPROVED_AMD64_PUBLIC = ['ubuntu-24.04']
+APPROVED_AMD64_PUBLIC = [STATIC_PUBLIC_AMD64]
 APPROVED_AMD64 = APPROVED_AMD64_PRIVATE + APPROVED_AMD64_PUBLIC
 # A value other than "true" (public, or no repository in the event) is public.
 PUBLIC_VALUES = ['false', '', 'True', 'TRUE', '1', 'true ', 'true\n']
 VALIDATOR_RUNS_ON = (
     "${{ github.event.repository.private && fromJSON('{\"group\":\"static-egress\","
-    "\"labels\":[\"ubuntu-24.04-2core-static\"]}') || 'ubuntu-24.04' }}")
+    "\"labels\":[\"ubuntu-24.04-2core-static\"]}') || fromJSON('{\"group\":\"static-egress-public\","
+    "\"labels\":[\"ubuntu-24.04-2core-static-public\"]}') }}")
 APPROVED_ARM64 = ['ubuntu-24.04-arm64']
 ECR_REGISTRY = '123456789012.dkr.ecr.ap-east-1.amazonaws.com'
 
@@ -153,6 +157,18 @@ class DockerPipelineRunnerInputs(unittest.TestCase):
     def test_private_repositories_move_the_default_label_to_the_static_runner(self):
         result, output, github_env, _ = self.build_matrix('ubuntu-24.04')
         self.assert_matrix(result, output, github_env, STATIC_AMD64, DEFAULT_ARM64)
+
+    def test_public_repositories_move_the_default_label_to_the_static_public_runner(self):
+        for private in PUBLIC_VALUES:
+            with self.subTest(private=private):
+                result, output, github_env, _ = self.build_matrix('ubuntu-24.04', private=private)
+                self.assert_matrix(result, output, github_env, STATIC_PUBLIC_AMD64, DEFAULT_ARM64)
+
+    def test_private_repositories_cannot_select_the_static_public_runner(self):
+        # Keeps private builds off the runner that public and fork-PR jobs share.
+        for label in APPROVED_AMD64_PUBLIC:
+            with self.subTest(label=label):
+                self.assert_rejected(*self.build_matrix(amd64=label))
 
     def test_public_repositories_cannot_select_the_static_ip_group(self):
         # The group does not admit public repositories: such a job would queue
@@ -304,7 +320,9 @@ class DockerPipelineRunnerInputs(unittest.TestCase):
         inputs = load_workflow()
         inputs = next(value for key, value in inputs.items() if key in ('on', True, 'true'))['workflow_call']['inputs']
         self.assertEqual(inputs['runs_on_amd64']['default'], DEFAULT_AMD64)
-        self.assertIn(DEFAULT_AMD64, APPROVED_AMD64_PUBLIC)
+        # The default is not itself approved: prepare-metadata maps it to the
+        # 2-core runner of the caller's group (tests above).
+        self.assertNotIn(DEFAULT_AMD64, APPROVED_AMD64)
         self.assertIn(inputs['runs_on_arm64']['default'], APPROVED_ARM64)
 
     # --- #61: registry logins are job-scoped and always removed ----------------

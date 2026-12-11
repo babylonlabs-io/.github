@@ -98,8 +98,8 @@ jobs:
   build:
     permissions:
       contents: read
-    # Private and internal callers: static-IP runner group (GitHub IP allow-list); public: standard runner.
-    runs-on: ${{ github.event.repository.private && fromJSON('{"group":"static-egress","labels":["ubuntu-24.04-2core-static"]}') || 'ubuntu-24.04' }}
+    # Static-IP runners (GitHub IP allow-list): private and internal callers use static-egress, public callers static-egress-public.
+    runs-on: ${{ github.event.repository.private && fromJSON('{"group":"static-egress","labels":["ubuntu-24.04-2core-static"]}') || fromJSON('{"group":"static-egress-public","labels":["ubuntu-24.04-2core-static-public"]}') }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     if: ${{ inputs.run-build }}
     steps:
@@ -158,8 +158,8 @@ jobs:
   lint:
     permissions:
       contents: read
-    # Private and internal callers: static-IP runner group (GitHub IP allow-list); public: standard runner.
-    runs-on: ${{ github.event.repository.private && fromJSON('{"group":"static-egress","labels":["ubuntu-24.04-2core-static"]}') || 'ubuntu-24.04' }}
+    # Static-IP runners (GitHub IP allow-list): private and internal callers use static-egress, public callers static-egress-public.
+    runs-on: ${{ github.event.repository.private && fromJSON('{"group":"static-egress","labels":["ubuntu-24.04-2core-static"]}') || fromJSON('{"group":"static-egress-public","labels":["ubuntu-24.04-2core-static-public"]}') }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     if: ${{ inputs.run-lint }}
     steps:
@@ -207,8 +207,8 @@ jobs:
   unit-tests:
     permissions:
       contents: read
-    # Private and internal callers: static-IP runner group (GitHub IP allow-list); public: standard runner.
-    runs-on: ${{ github.event.repository.private && fromJSON('{"group":"static-egress","labels":["ubuntu-24.04-2core-static"]}') || 'ubuntu-24.04' }}
+    # Static-IP runners (GitHub IP allow-list): private and internal callers use static-egress, public callers static-egress-public.
+    runs-on: ${{ github.event.repository.private && fromJSON('{"group":"static-egress","labels":["ubuntu-24.04-2core-static"]}') || fromJSON('{"group":"static-egress-public","labels":["ubuntu-24.04-2core-static-public"]}') }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     if: ${{ inputs.run-unit-tests }}
 
@@ -306,8 +306,8 @@ jobs:
   integration-tests:
     permissions:
       contents: read
-    # Private and internal callers: static-IP runner group (GitHub IP allow-list); public: standard runner.
-    runs-on: ${{ github.event.repository.private && fromJSON('{"group":"static-egress","labels":["ubuntu-24.04-2core-static"]}') || 'ubuntu-24.04' }}
+    # Static-IP runners (GitHub IP allow-list): private and internal callers use static-egress, public callers static-egress-public.
+    runs-on: ${{ github.event.repository.private && fromJSON('{"group":"static-egress","labels":["ubuntu-24.04-2core-static"]}') || fromJSON('{"group":"static-egress-public","labels":["ubuntu-24.04-2core-static-public"]}') }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     if: ${{ inputs.run-integration-tests }}
     steps:
@@ -354,8 +354,8 @@ jobs:
   check-mock-gen:
     permissions:
       contents: read
-    # Private and internal callers: static-IP runner group (GitHub IP allow-list); public: standard runner.
-    runs-on: ${{ github.event.repository.private && fromJSON('{"group":"static-egress","labels":["ubuntu-24.04-2core-static"]}') || 'ubuntu-24.04' }}
+    # Static-IP runners (GitHub IP allow-list): private and internal callers use static-egress, public callers static-egress-public.
+    runs-on: ${{ github.event.repository.private && fromJSON('{"group":"static-egress","labels":["ubuntu-24.04-2core-static"]}') || fromJSON('{"group":"static-egress-public","labels":["ubuntu-24.04-2core-static-public"]}') }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     if: ${{ inputs.run-check-mock-gen }}
     steps:
@@ -384,8 +384,8 @@ jobs:
   gosec:
     permissions:
       contents: read
-    # Private and internal callers: static-IP runner group (GitHub IP allow-list); public: standard runner.
-    runs-on: ${{ github.event.repository.private && fromJSON('{"group":"static-egress","labels":["ubuntu-24.04-2core-static"]}') || 'ubuntu-24.04' }}
+    # Static-IP runners (GitHub IP allow-list): private and internal callers use static-egress, public callers static-egress-public.
+    runs-on: ${{ github.event.repository.private && fromJSON('{"group":"static-egress","labels":["ubuntu-24.04-2core-static"]}') || fromJSON('{"group":"static-egress-public","labels":["ubuntu-24.04-2core-static-public"]}') }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
     if: ${{ inputs.run-gosec }}
     steps:
